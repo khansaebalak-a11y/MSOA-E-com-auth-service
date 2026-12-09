@@ -1,4 +1,4 @@
-const GATEWAY_URL = process.env.GATEWAY_URL || "http://127.0.0.1:3000";
+const GATEWAY_URL = process.env.GATEWAY_URL || "http://127.0.0.1:8080";
 const SERVICE_NAME = process.env.SERVICE_NAME || "auth-service";
 const SERVICE_ADDRESS =
   process.env.SERVICE_ADDRESS || `http://127.0.0.1:${process.env.PORT || 8081}`;
