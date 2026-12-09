@@ -1,10 +1,9 @@
-node_modules
+node_modules/
 .env
-*.db
-*.log
-.git
+.git/
 .gitignore
-docs
 README.md
-Dockerfile
-.dockerignore
+*.log
+auth.db
+auth.db-shm
+auth.db-wal

@@ -1,8 +1,21 @@
-FROM node:22-slim
+# Stage 1: Build native dependencies (better-sqlite3)
+FROM node:22-trixie-slim AS build
 WORKDIR /app
-RUN apt-get update && apt-get install -y --no-install-recommends python3 make g++ && rm -rf /var/lib/apt/lists/*
+
+RUN apt-get update && apt-get install -y --no-install-recommends python3 make g++ \
+    && rm -rf /var/lib/apt/lists/*
+
 COPY package*.json ./
 RUN npm ci --omit=dev
-COPY server.js events.js registry-client.js ./
+
+# Stage 2: Clean runtime (no compilers)
+FROM node:22-trixie-slim
+WORKDIR /app
+
+COPY --from=build /app/node_modules ./node_modules
+COPY package.json server.js events.js registry-client.js ./
+RUN mkdir -p /app/data
+
 EXPOSE 8081
+
 CMD ["node", "server.js"]
