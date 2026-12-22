@@ -104,3 +104,129 @@ Auth ne contacte aucun autre service : il est **fournisseur** (Supplier). Il fou
 | Login avec un mauvais mot de passe | OK : erreur 401 |
 | `GET /me` avec un token valide | OK : infos de l'utilisateur |
 | Inscription puis connexion depuis le frontend React (mode `rest`) | OK |
+
+---
+
+# LAB8 - Data Management in Microservices
+
+**Étudiante :** Khansaa Balakrafas
+
+**Microservice :** Authentification
+
+## Objectifs
+
+- Migrer les données de SQLite vers PostgreSQL 17.
+- Conserver les fonctionnalités du microservice Auth.
+- Mettre en place la communication événementielle avec Apache Kafka.
+- Étudier le Saga Pattern.
+- Implémenter CQRS et un Read Model pour les statistiques Auth.
+
+## Technologies
+
+- Node.js / Express
+- PostgreSQL 17
+- Apache Kafka 3.9.1
+- KafkaJS
+- Docker
+- JWT et bcrypt
+
+## Architecture
+
+Client → Auth Service → PostgreSQL
+
+Auth Service → Kafka (topic users) → Analytics Consumer
+→ Read Model PostgreSQL → Analytics REST API
+
+## Configuration
+
+Copier .env.example vers .env.
+
+Configurer les variables PostgreSQL, Kafka et JWT avec
+les valeurs de l'environnement local.
+
+Ne jamais publier le fichier .env ni les secrets sur GitHub.
+
+## Démarrage
+
+Installer les dépendances :
+
+    npm ci
+
+Démarrer les conteneurs PostgreSQL et Kafka existants :
+
+    docker start auth-postgres
+    docker start auth-kafka
+
+Démarrer le microservice Auth :
+
+    node server.js
+
+Dans un autre terminal, démarrer le Consumer :
+
+    node analytics-consumer.js
+
+Dans un autre terminal, démarrer l'API Analytics :
+
+    node analytics-api.js
+
+Pour une nouvelle installation, créer les conteneurs
+PostgreSQL et Kafka, configurer la base auth_db et
+le topic users avant de démarrer les services.
+
+## Endpoints REST
+
+| Méthode | Endpoint | Description |
+|---------|----------|-------------|
+| POST | /api/auth/register | Inscription |
+| POST | /api/auth/login | Authentification |
+| POST | /api/auth/logout | Déconnexion |
+| GET | /api/auth/me | Profil utilisateur |
+| GET | /api/analytics/auth | Statistiques Auth |
+
+Auth : http://localhost:8081
+
+Analytics : http://127.0.0.1:8090
+
+## Événements Kafka
+
+Topic : users
+
+- UserRegistered
+- UserLoggedIn
+
+Configuration locale : 3 partitions, facteur de réplication 1.
+
+## CQRS
+
+Le Write Model utilise la table users dans PostgreSQL.
+
+Le Read Model utilise les tables :
+
+- analytics.processed_events
+- analytics.daily_stats
+
+Le Consumer traite les événements et met à jour les
+statistiques de manière persistante et idempotente.
+
+## Résultats validés
+
+- Migration des données SQLite vers PostgreSQL.
+- Inscription, connexion, consultation du profil et déconnexion.
+- Unicité des adresses email.
+- Révocation persistante des tokens JWT.
+- Publication et consommation des événements Kafka.
+- Agrégation des statistiques et API REST.
+- Gestion des événements dupliqués.
+
+## Limites
+
+La validation a été réalisée dans un environnement local.
+
+La Saga Choreography est proposée pour les transactions
+distribuées. Son intégration complète nécessite la
+collaboration des autres microservices.
+
+Le Read Model actuel couvre les événements Auth.
+
+Le redéploiement de la nouvelle version sur Kubernetes
+et la réplication PostgreSQL restent à valider.
