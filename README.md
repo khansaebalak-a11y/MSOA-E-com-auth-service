@@ -230,3 +230,52 @@ Le Read Model actuel couvre les événements Auth.
 
 Le redéploiement de la nouvelle version sur Kubernetes
 et la réplication PostgreSQL restent à valider.
+## LAB9 - Resilience and Security of Microservices
+
+### Problem 1 - Horizontal Pod Autoscaling
+
+- Installation and configuration of Metrics Server.
+- Initial replicas: 3.
+- CPU request: 200m.
+- Target CPU utilization: 70%.
+- Minimum replicas: 1.
+- Maximum replicas: 6.
+- Simulation of regular traffic and flash sales.
+- Validation of automatic scale-up and scale-down.
+
+| Scenario | Expected replicas | Observed replicas |
+|---|---|---|
+| Regular traffic | 1 | 1 |
+| Flash sales | 4 | 4 |
+| After traffic stops | 1 | 1 |
+
+### Problem 2 - JWT Authentication and Authorization
+
+- JWT signature using HS256.
+- Issuer and audience validation.
+- Token expiration and unique token identifiers.
+- Role-Based Access Control (RBAC).
+- Protected profile and logout endpoints.
+- Admin-only endpoint.
+- Persistent token revocation using PostgreSQL.
+
+### Security test results
+
+| Test | HTTP status | Result |
+|---|---|---|
+| Login | 200 | Passed |
+| Missing token | 401 | Passed |
+| Invalid token | 401 | Passed |
+| Valid token | 200 | Passed |
+| Expired token | 401 | Passed |
+| Insufficient permissions | 403 | Passed |
+| Admin access | 200 | Passed |
+| Revoked token | 401 | Passed |
+
+All eight local security tests passed.
+
+HPA was tested on the existing Kubernetes Auth deployment.
+The new JWT implementation was tested locally using Node.js.
+
+Gateway integration, mTLS and OAuth 2.0 require team coordination.
+

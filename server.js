@@ -1,4 +1,3 @@
-
 require("dotenv").config();
 
 const express = require("express");
@@ -10,10 +9,15 @@ const pool = require("./db");
 const { publishUserEvent } = require("./events");
 const { startRegistryClient } = require("./registry-client");
 
+// ---------- Configuration ----------
+
 const PORT = process.env.PORT || 8081;
 const JWT_SECRET = process.env.JWT_SECRET;
 const FRONTEND_URL = process.env.FRONTEND_URL || "http://localhost:5173";
+
 const JWT_EXPIRES_IN = process.env.JWT_EXPIRES_IN || "2h";
+const JWT_ISSUER = process.env.JWT_ISSUER || "auth-service";
+const JWT_AUDIENCE = process.env.JWT_AUDIENCE || "msoa-ecom";
 
 if (!JWT_SECRET) {
   console.error("JWT_SECRET manquant");
@@ -21,6 +25,7 @@ if (!JWT_SECRET) {
 }
 
 // ---------- PostgreSQL ----------
+
 async function initDatabase() {
   await pool.query(`
     CREATE TABLE IF NOT EXISTS users (
@@ -44,6 +49,7 @@ async function initDatabase() {
 }
 
 // ---------- Helpers ----------
+
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 async function findByEmail(email) {
@@ -51,6 +57,7 @@ async function findByEmail(email) {
     "SELECT * FROM users WHERE lower(email) = lower($1)",
     [email]
   );
+
   return result.rows[0];
 }
 
@@ -59,6 +66,7 @@ async function findById(id) {
     "SELECT * FROM users WHERE id = $1",
     [id]
   );
+
   return result.rows[0];
 }
 
@@ -69,19 +77,55 @@ const publicUser = (u) => ({
   role: u.role
 });
 
+// ---------- LAB9 : Generation JWT ----------
+
 const signToken = (u) =>
   jwt.sign(
-    { sub: u.id, email: u.email, role: u.role },
+    {
+      sub: u.id,
+      email: u.email,
+      role: u.role
+    },
     JWT_SECRET,
     {
       expiresIn: JWT_EXPIRES_IN,
       jwtid: randomUUID(),
-      algorithm: "HS256"
+      algorithm: "HS256",
+      issuer: JWT_ISSUER,
+      audience: JWT_AUDIENCE
     }
   );
 
+// ---------- LAB9 : Validation JWT ----------
+
+const verifyToken = (token) => {
+  const payload = jwt.verify(token, JWT_SECRET, {
+    algorithms: ["HS256"],
+    issuer: JWT_ISSUER,
+    audience: JWT_AUDIENCE
+  });
+
+  if (
+    !payload ||
+    typeof payload.sub !== "string" ||
+    !payload.sub ||
+    typeof payload.role !== "string" ||
+    !payload.role ||
+    typeof payload.jti !== "string" ||
+    !payload.jti ||
+    !Number.isFinite(payload.exp)
+  ) {
+    throw new Error("Claims JWT invalides");
+  }
+
+  return payload;
+};
+
+// ---------- Extraction du token ----------
+
 const getToken = (req) => {
   const h = req.headers.authorization || "";
+
   return h.startsWith("Bearer ") ? h.slice(7) : null;
 };
 
@@ -91,28 +135,37 @@ const hashToken = (token) =>
 const asyncHandler = (fn) => (req, res, next) =>
   Promise.resolve(fn(req, res, next)).catch(next);
 
+// ---------- Publication Kafka ----------
+
 function emitUserEvent(type, user) {
   Promise.resolve()
-    .then(() => publishUserEvent(type, {
-      ...publicUser(user),
-      created_at: user.created_at
-    }))
-    .catch(() => console.error("Erreur publication Kafka:", type));
+    .then(() =>
+      publishUserEvent(type, {
+        ...publicUser(user),
+        created_at: user.created_at
+      })
+    )
+    .catch(() =>
+      console.error("Erreur publication Kafka:", type)
+    );
 }
+
+// ---------- Middleware authentification ----------
 
 const requireAuth = asyncHandler(async (req, res, next) => {
   const token = getToken(req);
 
-  if (!token)
-    return res.status(401).json({ message: "Non authentifié" });
+  if (!token) {
+    return res.status(401).json({
+      message: "Non authentifie"
+    });
+  }
 
   try {
-    req.auth = jwt.verify(token, JWT_SECRET, {
-      algorithms: ["HS256"]
-    });
+    req.auth = verifyToken(token);
   } catch {
     return res.status(401).json({
-      message: "Token invalide ou expiré"
+      message: "Token invalide ou expire"
     });
   }
 
@@ -121,18 +174,54 @@ const requireAuth = asyncHandler(async (req, res, next) => {
     [hashToken(token)]
   );
 
-  if (result.rowCount > 0)
-    return res.status(401).json({ message: "Token révoqué" });
+  if (result.rowCount > 0) {
+    return res.status(401).json({
+      message: "Token revoque"
+    });
+  }
 
   next();
 });
 
-// ---------- Application ----------
+// ---------- LAB9 : Autorisation RBAC ----------
+
+const requireRole = (...allowedRoles) =>
+  asyncHandler(async (req, res, next) => {
+    if (!req.auth) {
+      return res.status(401).json({
+        message: "Non authentifie"
+      });
+    }
+
+    const user = await findById(req.auth.sub);
+
+    if (!user) {
+      return res.status(401).json({
+        message: "Utilisateur introuvable"
+      });
+    }
+
+    if (
+      !allowedRoles.includes(req.auth.role) ||
+      !allowedRoles.includes(user.role)
+    ) {
+      return res.status(403).json({
+        message: "Permissions insuffisantes"
+      });
+    }
+
+    next();
+  });
+
+// ---------- Application Express ----------
+
 const app = express();
+
 app.use(cors({ origin: FRONTEND_URL }));
 app.use(express.json());
 
-// ---------- Register ----------
+// ---------- Register : Route publique ----------
+
 app.post("/api/auth/register", asyncHandler(async (req, res) => {
   const { name, email, password } = req.body || {};
 
@@ -140,36 +229,41 @@ app.post("/api/auth/register", asyncHandler(async (req, res) => {
     typeof name !== "string" ||
     typeof email !== "string" ||
     typeof password !== "string"
-  )
+  ) {
     return res.status(400).json({
       message: "Nom, email et mot de passe requis"
     });
+  }
 
   const cleanName = name.trim();
   const cleanEmail = email.trim().toLowerCase();
 
-  if (!cleanName || !cleanEmail || !password)
+  if (!cleanName || !cleanEmail || !password) {
     return res.status(400).json({
-      message: "Les champs ne doivent pas être vides"
+      message: "Les champs ne doivent pas etre vides"
     });
+  }
 
-  if (!EMAIL_REGEX.test(cleanEmail))
+  if (!EMAIL_REGEX.test(cleanEmail)) {
     return res.status(400).json({
       message: "Format d'email invalide"
     });
+  }
 
   if (
     password.length < 6 ||
     Buffer.byteLength(password, "utf8") > 72
-  )
+  ) {
     return res.status(400).json({
       message: "Mot de passe invalide"
     });
+  }
 
-  if (await findByEmail(cleanEmail))
+  if (await findByEmail(cleanEmail)) {
     return res.status(409).json({
-      message: "Email déjà utilisé"
+      message: "Email deja utilise"
     });
+  }
 
   const user = {
     id: `user-${randomUUID().slice(0, 8)}`,
@@ -195,21 +289,27 @@ app.post("/api/auth/register", asyncHandler(async (req, res) => {
       ]
     );
   } catch (error) {
-    if (error.code === "23505" &&
-        error.constraint === "users_email_key")
+    if (
+      error.code === "23505" &&
+      error.constraint === "users_email_key"
+    ) {
       return res.status(409).json({
-        message: "Email déjà utilisé"
+        message: "Email deja utilise"
       });
+    }
 
     throw error;
   }
 
   emitUserEvent("UserRegistered", user);
 
-  res.status(201).json({ user: publicUser(user) });
+  res.status(201).json({
+    user: publicUser(user)
+  });
 }));
 
-// ---------- Login ----------
+// ---------- Login : Route publique ----------
+
 app.post("/api/auth/login", asyncHandler(async (req, res) => {
   const { email, password } = req.body || {};
 
@@ -218,17 +318,22 @@ app.post("/api/auth/login", asyncHandler(async (req, res) => {
     typeof password !== "string" ||
     !email.trim() ||
     !password
-  )
+  ) {
     return res.status(400).json({
       message: "Email et mot de passe requis"
     });
+  }
 
   const user = await findByEmail(email.trim());
 
-  if (!user || !(await bcrypt.compare(password, user.password_hash)))
+  if (
+    !user ||
+    !(await bcrypt.compare(password, user.password_hash))
+  ) {
     return res.status(401).json({
       message: "Email ou mot de passe incorrect"
     });
+  }
 
   emitUserEvent("UserLoggedIn", user);
 
@@ -238,54 +343,73 @@ app.post("/api/auth/login", asyncHandler(async (req, res) => {
   });
 }));
 
-// ---------- Logout ----------
-app.post("/api/auth/logout", asyncHandler(async (req, res) => {
-  const token = getToken(req);
-  let payload;
+// ---------- LAB9 : Logout protege ----------
 
-  if (token) {
-    try {
-      payload = jwt.verify(token, JWT_SECRET, {
-        algorithms: ["HS256"]
-      });
-    } catch {
-      payload = null;
-    }
-  }
+app.post(
+  "/api/auth/logout",
+  requireAuth,
+  asyncHandler(async (req, res) => {
+    const token = getToken(req);
 
-  if (payload && Number.isFinite(payload.exp)) {
     await pool.query(
       `INSERT INTO revoked_tokens (token_hash, expires_at)
        VALUES ($1, to_timestamp($2))
        ON CONFLICT (token_hash) DO NOTHING`,
-      [hashToken(token), payload.exp]
+      [hashToken(token), req.auth.exp]
     );
-  }
 
-  res.json({ success: true });
-}));
-
-// ---------- Profile ----------
-app.get("/api/auth/me", requireAuth, asyncHandler(async (req, res) => {
-  const user = await findById(req.auth.sub);
-
-  if (!user)
-    return res.status(404).json({
-      message: "Utilisateur introuvable"
+    res.status(200).json({
+      success: true
     });
+  })
+);
 
-  res.json(publicUser(user));
-}));
+// ---------- Profile : Route protegee ----------
+
+app.get(
+  "/api/auth/me",
+  requireAuth,
+  asyncHandler(async (req, res) => {
+    const user = await findById(req.auth.sub);
+
+    if (!user) {
+      return res.status(404).json({
+        message: "Utilisateur introuvable"
+      });
+    }
+
+    res.json(publicUser(user));
+  })
+);
+
+// ---------- LAB9 : Route administrateur ----------
+
+app.get(
+  "/api/auth/admin/check",
+  requireAuth,
+  requireRole("ADMIN"),
+  (req, res) => {
+    res.json({
+      message: "Acces administrateur autorise",
+      role: req.auth.role
+    });
+  }
+);
 
 // ---------- Gestion des erreurs ----------
+
 app.use((err, req, res, next) => {
   console.error("Erreur Auth:", err.code || err.name);
-  if (res.headersSent) return next(err);
 
-  if (err.status === 400)
+  if (res.headersSent) {
+    return next(err);
+  }
+
+  if (err.status === 400) {
     return res.status(400).json({
-      message: "Requête invalide"
+      message: "Requete invalide"
     });
+  }
 
   res.status(500).json({
     message: "Erreur interne du serveur"
@@ -293,11 +417,13 @@ app.use((err, req, res, next) => {
 });
 
 // ---------- Demarrage ----------
+
 async function start() {
   await initDatabase();
 
   app.listen(PORT, () => {
     console.log(`Auth service sur http://localhost:${PORT}`);
+
     startRegistryClient();
   });
 }
