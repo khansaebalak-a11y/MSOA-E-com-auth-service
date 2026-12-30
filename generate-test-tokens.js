@@ -81,6 +81,16 @@ const tokens = {
     "invalid-service"
   )
 };
+if (process.argv.includes("--export")) {
+  fs.writeFileSync(
+    "test-tokens.json",
+    JSON.stringify(tokens, null, 2),
+    { flag: "wx", mode: 0o600 }
+  );
+
+  console.log("test-tokens.json generated successfully");
+  process.exit(0);
+}
 
 // ---------- Tests locaux ----------
 

@@ -12,3 +12,5 @@ tatus
 jwt-private.pem
 jwt-public.pem
 .env
+public-jwt.pem
+test-tokens.json

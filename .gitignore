@@ -8,3 +8,5 @@ node_modules/
 tatus
 jwt-private.pem
 jwt-public.pem
+public-jwt.pem
+test-tokens.json
