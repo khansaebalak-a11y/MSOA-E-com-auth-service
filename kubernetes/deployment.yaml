@@ -3,6 +3,8 @@ kind: Deployment
 
 metadata:
   name: auth-deployment
+  labels:
+    app: auth
 
 spec:
   replicas: 3
@@ -19,21 +21,79 @@ spec:
     spec:
       containers:
         - name: auth-service
-          image: khansae123/auth-service:latest
+          image: khansae123/auth-service:2.0
+          imagePullPolicy: IfNotPresent
+
           ports:
             - containerPort: 8081
 
           env:
+            - name: PORT
+              value: "8081"
+
             - name: JWT_SECRET
               valueFrom:
                 secretKeyRef:
                   name: auth-secret
                   key: JWT_SECRET
 
+            - name: JWT_EXPIRES_IN
+              value: "2h"
+
+            - name: JWT_ISSUER
+              value: "auth-service"
+
+            - name: JWT_AUDIENCE
+              value: "msoa-ecom"
+
+            - name: FRONTEND_URL
+              value: "http://localhost:5173"
+
+            - name: PGHOST
+              value: "host.docker.internal"
+
+            - name: PGPORT
+              value: "5433"
+
+            - name: PGDATABASE
+              value: "auth_db"
+
+            - name: PGUSER
+              value: "auth_user"
+
+            - name: PGPASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: auth-secret
+                  key: PGPASSWORD
+
+            - name: KAFKA_ENABLED
+              value: "false"
+
+            - name: GATEWAY_URL
+              value: "http://api-gateway:8080"
+
+            - name: SERVICE_NAME
+              value: "auth-service"
+
+            - name: SERVICE_ADDRESS
+              value: "http://auth-service:8081"
+
+            - name: LOAD_TEST_ENABLED
+              value: "true"
+
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 8081
+            initialDelaySeconds: 5
+            periodSeconds: 5
+
           resources:
             requests:
               cpu: "200m"
               memory: "256Mi"
+
             limits:
               cpu: "500m"
               memory: "512Mi"

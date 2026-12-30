@@ -19,6 +19,9 @@ const JWT_EXPIRES_IN = process.env.JWT_EXPIRES_IN || "2h";
 const JWT_ISSUER = process.env.JWT_ISSUER || "auth-service";
 const JWT_AUDIENCE = process.env.JWT_AUDIENCE || "msoa-ecom";
 
+const LOAD_TEST_ENABLED =
+  process.env.LOAD_TEST_ENABLED === "true";
+
 if (!JWT_SECRET) {
   console.error("JWT_SECRET manquant");
   process.exit(1);
@@ -219,6 +222,62 @@ const app = express();
 
 app.use(cors({ origin: FRONTEND_URL }));
 app.use(express.json());
+
+// ---------- LAB9 Problem 1 : Health Check ----------
+
+app.get("/health", (req, res) => {
+  res.status(200).json({
+    status: "UP",
+    service: "auth"
+  });
+});
+
+// ---------- LAB9 Problem 1 : Simulation CPU ----------
+
+function burnCpu(ms) {
+  const start = process.cpuUsage();
+
+  let x = 0;
+
+  for (;;) {
+    for (let i = 0; i < 10000; i++) {
+      x += Math.sqrt(i + (x % 7));
+    }
+
+    const used = process.cpuUsage(start);
+    const totalCpu = used.user + used.system;
+
+    if (totalCpu >= ms * 1000) {
+      return totalCpu / 1000;
+    }
+  }
+}
+
+// Endpoint active uniquement pour les tests de charge
+
+if (LOAD_TEST_ENABLED) {
+  app.get("/internal/load-test/cpu", (req, res) => {
+    const ms = Number(req.query.ms);
+
+    if (
+      typeof req.query.ms !== "string" ||
+      !Number.isFinite(ms) ||
+      ms < 1 ||
+      ms > 200
+    ) {
+      return res.status(400).json({
+        message: "ms must be between 1 and 200"
+      });
+    }
+
+    const used = burnCpu(ms);
+
+    res.status(200).json({
+      pod: process.env.HOSTNAME || "local",
+      cpuMs: Math.round(used)
+    });
+  });
+}
 
 // ---------- Register : Route publique ----------
 

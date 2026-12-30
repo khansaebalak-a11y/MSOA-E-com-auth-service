@@ -1,0 +1,143 @@
+apiVersion: v1
+kind: ConfigMap
+
+metadata:
+  name: auth-loadgen-script
+
+data:
+  loadgen.js: |
+    const http = require("http");
+
+    const RPS = Number(process.env.RPS) || 3;
+    const WORK_MS = 40;
+    const TARGET = "http://auth-service:8081";
+
+    if (!Number.isFinite(RPS) || RPS < 1 || RPS > 14) {
+      throw new Error("Invalid RPS");
+    }
+
+    const url = `${TARGET}/internal/load-test/cpu?ms=${WORK_MS}`;
+
+    let sent = 0;
+    let ok = 0;
+    let failed = 0;
+    let active = 0;
+    let perPod = {};
+
+    setInterval(() => {
+      if (active >= 8) return;
+
+      active++;
+      sent++;
+
+      const req = http.get(
+        url,
+        {
+          agent: false,
+          timeout: 5000
+        },
+        (res) => {
+          let body = "";
+
+          res.on("data", (chunk) => {
+            body += chunk;
+          });
+
+          res.on("end", () => {
+            if (res.statusCode !== 200) {
+              failed++;
+              return;
+            }
+
+            ok++;
+
+            try {
+              const pod = JSON.parse(body).pod;
+              perPod[pod] = (perPod[pod] || 0) + 1;
+            } catch (_) {}
+          });
+
+          res.on("error", () => {
+            failed++;
+          });
+        }
+      );
+
+      req.on("timeout", () => {
+        req.destroy(new Error("timeout"));
+      });
+
+      req.on("error", () => {
+        failed++;
+      });
+
+      req.on("close", () => {
+        active--;
+      });
+
+    }, 1000 / RPS);
+
+    setInterval(() => {
+      console.log(
+        `[loadgen] rps=${RPS} work=${WORK_MS}ms ` +
+        `expected total CPU=${RPS * WORK_MS}m ` +
+        `sent=${sent} ok=${ok} failed=${failed} ` +
+        `last10s per pod=${JSON.stringify(perPod)}`
+      );
+
+      perPod = {};
+    }, 10000);
+
+---
+
+apiVersion: apps/v1
+kind: Deployment
+
+metadata:
+  name: auth-loadgen
+  labels:
+    app: auth-loadgen
+
+spec:
+  replicas: 1
+
+  selector:
+    matchLabels:
+      app: auth-loadgen
+
+  template:
+    metadata:
+      labels:
+        app: auth-loadgen
+
+    spec:
+      containers:
+        - name: loadgen
+          image: node:22-alpine
+
+          command:
+            - node
+            - /scripts/loadgen.js
+
+          env:
+            - name: RPS
+              value: "3"
+
+          resources:
+            requests:
+              cpu: "50m"
+              memory: "64Mi"
+
+            limits:
+              cpu: "200m"
+              memory: "128Mi"
+
+          volumeMounts:
+            - name: script
+              mountPath: /scripts
+              readOnly: true
+
+      volumes:
+        - name: script
+          configMap:
+            name: auth-loadgen-script

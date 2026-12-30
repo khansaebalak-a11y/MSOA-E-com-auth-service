@@ -20,3 +20,10 @@ spec:
         target:
           type: Utilization
           averageUtilization: 70
+
+  behavior:
+    scaleUp:
+      stabilizationWindowSeconds: 0
+
+    scaleDown:
+      stabilizationWindowSeconds: 60

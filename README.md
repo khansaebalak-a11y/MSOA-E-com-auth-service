@@ -230,52 +230,99 @@ Le Read Model actuel couvre les événements Auth.
 
 Le redéploiement de la nouvelle version sur Kubernetes
 et la réplication PostgreSQL restent à valider.
-## LAB9 - Resilience and Security of Microservices
 
-### Problem 1 - Horizontal Pod Autoscaling
+## LAB9 - Problem 1 : Horizontal Pod Autoscaling
 
-- Installation and configuration of Metrics Server.
-- Initial replicas: 3.
-- CPU request: 200m.
-- Target CPU utilization: 70%.
-- Minimum replicas: 1.
-- Maximum replicas: 6.
-- Simulation of regular traffic and flash sales.
-- Validation of automatic scale-up and scale-down.
+### Configuration
 
-| Scenario | Expected replicas | Observed replicas |
+- Microservice : Auth
+- Image Docker : khansae123/auth-service:2.0
+- Base de données : PostgreSQL
+- Nombre initial de replicas : 3
+- CPU request : 200m
+- CPU limit : 500m
+- Target CPU utilization : 70%
+- Minimum replicas : 1
+- Maximum replicas : 6
+- Scale Up stabilization : 0 seconde
+- Scale Down stabilization : 60 secondes
+
+### Choix de la stratégie
+
+Le HPA est choisi pour adapter automatiquement le nombre
+de Pods aux variations de charge du microservice Auth.
+
+### Résultats théoriques
+
+| Scénario | CPU moyen | Utilisation CPU | Replicas souhaités |
+|---|---|---|---|
+| Normal | 40m | 20% | 1 |
+| Flash Sale | 180m | 90% | 4 |
+
+### Modifications réalisées
+
+- Ajout de la route /health.
+- Ajout d'un endpoint interne de simulation CPU.
+- Configuration de la readiness probe.
+- Déploiement de la version Auth 2.0 avec PostgreSQL.
+- Configuration du HPA.
+- Création du fichier kubernetes/loadgen.yaml.
+
+### Résultats expérimentaux
+
+| Scénario | Théorique | Observé |
 |---|---|---|
-| Regular traffic | 1 | 1 |
-| Flash sales | 4 | 4 |
-| After traffic stops | 1 | 1 |
+| CPU normal, 3 Pods | 20% | 25,5% à 3 req/s |
+| Nombre de Pods en charge normale | 1 | 2 initialement, puis 1 après calibration |
+| CPU normal après calibration, 1 Pod | 60% | 51-61% |
+| CPU Flash Sale, 3 Pods | 90% | 90% après calibration |
+| Nombre de Pods Flash Sale | 4 | 4 |
+| CPU après Scale Up | 67,5% | 63-71% |
+| Retour à la charge normale | 1 Pod | 1 Pod |
 
-### Problem 2 - JWT Authentication and Authorization
+### Calibration
 
-- JWT signature using HS256.
-- Issuer and audience validation.
-- Token expiration and unique token identifiers.
-- Role-Based Access Control (RBAC).
-- Protected profile and logout endpoints.
-- Admin-only endpoint.
-- Persistent token revocation using PostgreSQL.
+La charge normale a été ajustée de 3 à 2,5 requêtes
+par seconde.
 
-### Security test results
+La charge Flash Sale a été ajustée de 13 à 12 requêtes
+par seconde.
 
-| Test | HTTP status | Result |
-|---|---|---|
-| Login | 200 | Passed |
-| Missing token | 401 | Passed |
-| Invalid token | 401 | Passed |
-| Valid token | 200 | Passed |
-| Expired token | 401 | Passed |
-| Insufficient permissions | 403 | Passed |
-| Admin access | 200 | Passed |
-| Revoked token | 401 | Passed |
+Les différences entre les résultats théoriques et
+expérimentaux sont liées aux surcoûts du serveur HTTP,
+à la répartition des requêtes et aux variations des
+métriques Kubernetes.
 
-All eight local security tests passed.
+### Commandes de surveillance
 
-HPA was tested on the existing Kubernetes Auth deployment.
-The new JWT implementation was tested locally using Node.js.
+    kubectl top pods -l app=auth
+    kubectl get hpa auth-hpa -w
+    kubectl describe hpa auth-hpa
+    kubectl logs deployment/auth-loadgen --tail=5
 
-Gateway integration, mTLS and OAuth 2.0 require team coordination.
+### Nettoyage après les tests
+
+    kubectl delete -f kubernetes/loadgen.yaml
+    kubectl set env deployment/auth-deployment LOAD_TEST_ENABLED=false
+
+L'endpoint de simulation doit être activé uniquement
+dans un environnement local de test isolé.
+
+### Limites
+
+Un passage temporaire à 5 Pods a été observé avant
+le retour progressif à un seul Pod.
+
+Le registre de services était indisponible pendant
+les tests, sans bloquer l'expérience HPA.
+
+Le JWT_SECRET doit être renforcé avant une utilisation
+en production, en coordination avec les autres services.
+
+### Conclusion
+
+Les expérimentations démontrent que le HPA adapte
+automatiquement le nombre de Pods du microservice Auth
+aux variations de charge, avec un Scale Up de 3 à 4 Pods
+et un Scale Down final vers un seul Pod.
 
