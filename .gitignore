@@ -6,3 +6,5 @@ node_modules/
 *.log
 *.dump
 tatus
+jwt-private.pem
+jwt-public.pem

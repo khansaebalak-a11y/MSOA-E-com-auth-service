@@ -325,4 +325,44 @@ Les expérimentations démontrent que le HPA adapte
 automatiquement le nombre de Pods du microservice Auth
 aux variations de charge, avec un Scale Up de 3 à 4 Pods
 et un Scale Down final vers un seul Pod.
+## LAB9 - Problem 2 : JWT Security RS256
 
+- Algorithme : RS256 avec RSA 2048 bits.
+- Issuer : auth-service.
+- Audience : 7 services cibles.
+- Expiration : 1 heure.
+- Clock tolerance : 30 secondes.
+- Roles : CUSTOMER et ADMIN.
+- Namespace Kubernetes : msoa-labs.
+- Image Docker : khansae123/auth-service:3.0.
+
+### Key Management
+
+- La cle privee est stockee dans le Secret jwt-private-key.
+- La cle publique est stockee dans le ConfigMap jwt-public-key.
+- Les cles ne sont pas integrees dans Git ni dans Docker.
+
+### Resultats des tests locaux
+
+| Test | HTTP | Resultat |
+|---|---|---|
+| No token | 401 | PASS |
+| Bad signature | 401 | PASS |
+| Expired token | 401 | PASS |
+| Wrong audience | 401 | PASS |
+| Valid CUSTOMER | 200 | PASS |
+| Insufficient permissions | 403 | PASS |
+| Valid ADMIN | 200 | PASS |
+| Logout | 200 | PASS |
+| Revoked token | 401 | PASS |
+
+### Kubernetes
+
+Le service Auth 3.0 a ete deploye avec succes.
+Trois Pods ont demarre avec les cles RSA.
+Le login via port-forward retourne HTTP 200.
+La signature RS256 est valide.
+
+Le HPA est disponible dans le namespace msoa-labs.
+
+Les tests collectifs via API Gateway restent a effectuer.

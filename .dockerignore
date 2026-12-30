@@ -9,3 +9,6 @@ auth.db-shm
 auth.db-wal
 *.dump
 tatus
+jwt-private.pem
+jwt-public.pem
+.env

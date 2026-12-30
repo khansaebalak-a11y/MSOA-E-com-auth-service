@@ -4,7 +4,15 @@ const express = require("express");
 const cors = require("cors");
 const bcrypt = require("bcryptjs");
 const jwt = require("jsonwebtoken");
-const { randomUUID, createHash } = require("crypto");
+const fs = require("fs");
+
+const {
+  randomUUID,
+  createHash,
+  createPrivateKey,
+  createPublicKey
+} = require("crypto");
+
 const pool = require("./db");
 const { publishUserEvent } = require("./events");
 const { startRegistryClient } = require("./registry-client");
@@ -12,18 +20,97 @@ const { startRegistryClient } = require("./registry-client");
 // ---------- Configuration ----------
 
 const PORT = process.env.PORT || 8081;
-const JWT_SECRET = process.env.JWT_SECRET;
-const FRONTEND_URL = process.env.FRONTEND_URL || "http://localhost:5173";
+const FRONTEND_URL =
+  process.env.FRONTEND_URL || "http://localhost:5173";
 
-const JWT_EXPIRES_IN = process.env.JWT_EXPIRES_IN || "2h";
-const JWT_ISSUER = process.env.JWT_ISSUER || "auth-service";
-const JWT_AUDIENCE = process.env.JWT_AUDIENCE || "msoa-ecom";
+const JWT_EXPIRES_IN =
+  process.env.JWT_EXPIRES_IN || "1h";
+
+const JWT_ISSUER =
+  process.env.JWT_ISSUER || "auth-service";
+
+const JWT_AUDIENCE = (
+  process.env.JWT_AUDIENCE ||
+  "api-gateway,auth-service,catalog-service,inventory-service,orders-service,payments-service,shipping-service"
+)
+  .split(",")
+  .map((audience) => audience.trim())
+  .filter(Boolean);
+
+const JWT_CLOCK_TOLERANCE = Number(
+  process.env.JWT_CLOCK_TOLERANCE || "30"
+);
+
+const JWT_PRIVATE_KEY_PATH =
+  process.env.JWT_PRIVATE_KEY_PATH || "./jwt-private.pem";
+
+const JWT_PUBLIC_KEY_PATH =
+  process.env.JWT_PUBLIC_KEY_PATH || "./jwt-public.pem";
 
 const LOAD_TEST_ENABLED =
   process.env.LOAD_TEST_ENABLED === "true";
 
-if (!JWT_SECRET) {
-  console.error("JWT_SECRET manquant");
+// ---------- LAB9 Problem 2 : RSA Keys ----------
+
+let privateKey;
+let publicKey;
+
+try {
+  privateKey = createPrivateKey(
+    fs.readFileSync(JWT_PRIVATE_KEY_PATH)
+  );
+
+  publicKey = createPublicKey(
+    fs.readFileSync(JWT_PUBLIC_KEY_PATH)
+  );
+
+  if (
+    privateKey.asymmetricKeyType !== "rsa" ||
+    publicKey.asymmetricKeyType !== "rsa"
+  ) {
+    throw new Error("Les cles doivent etre de type RSA");
+  }
+
+  if (publicKey.asymmetricKeyDetails.modulusLength < 2048) {
+    throw new Error("Cle RSA trop courte");
+  }
+
+  const derivedPublicKey = createPublicKey(privateKey);
+
+  const derived = derivedPublicKey.export({
+    type: "spki",
+    format: "der"
+  });
+
+  const configured = publicKey.export({
+    type: "spki",
+    format: "der"
+  });
+
+  if (!derived.equals(configured)) {
+    throw new Error("Les cles RSA ne correspondent pas");
+  }
+
+  if (!JWT_AUDIENCE.includes("auth-service")) {
+    throw new Error("Audience auth-service manquante");
+  }
+
+  if (
+    !Number.isFinite(JWT_CLOCK_TOLERANCE) ||
+    JWT_CLOCK_TOLERANCE < 0
+  ) {
+    throw new Error("Clock tolerance invalide");
+  }
+
+  console.log("Cles RSA chargees avec succes");
+  console.log("Algorithme JWT : RS256");
+
+} catch (error) {
+  console.error(
+    "Erreur configuration JWT :",
+    error.message
+  );
+
   process.exit(1);
 }
 
@@ -80,40 +167,40 @@ const publicUser = (u) => ({
   role: u.role
 });
 
-// ---------- LAB9 : Generation JWT ----------
+// ---------- LAB9 Problem 2 : Generation JWT RS256 ----------
 
 const signToken = (u) =>
   jwt.sign(
     {
-      sub: u.id,
+      sub: String(u.id),
       email: u.email,
       role: u.role
     },
-    JWT_SECRET,
+    privateKey,
     {
+      algorithm: "RS256",
       expiresIn: JWT_EXPIRES_IN,
-      jwtid: randomUUID(),
-      algorithm: "HS256",
       issuer: JWT_ISSUER,
-      audience: JWT_AUDIENCE
+      audience: JWT_AUDIENCE,
+      jwtid: randomUUID()
     }
   );
 
-// ---------- LAB9 : Validation JWT ----------
+// ---------- LAB9 Problem 2 : Validation JWT RS256 ----------
 
 const verifyToken = (token) => {
-  const payload = jwt.verify(token, JWT_SECRET, {
-    algorithms: ["HS256"],
+  const payload = jwt.verify(token, publicKey, {
+    algorithms: ["RS256"],
     issuer: JWT_ISSUER,
-    audience: JWT_AUDIENCE
+    audience: "auth-service",
+    clockTolerance: JWT_CLOCK_TOLERANCE
   });
 
   if (
     !payload ||
     typeof payload.sub !== "string" ||
     !payload.sub ||
-    typeof payload.role !== "string" ||
-    !payload.role ||
+    !["CUSTOMER", "ADMIN"].includes(payload.role) ||
     typeof payload.jti !== "string" ||
     !payload.jti ||
     !Number.isFinite(payload.exp)
@@ -129,11 +216,15 @@ const verifyToken = (token) => {
 const getToken = (req) => {
   const h = req.headers.authorization || "";
 
-  return h.startsWith("Bearer ") ? h.slice(7) : null;
+  return h.startsWith("Bearer ")
+    ? h.slice(7)
+    : null;
 };
 
 const hashToken = (token) =>
-  createHash("sha256").update(token).digest("hex");
+  createHash("sha256")
+    .update(token)
+    .digest("hex");
 
 const asyncHandler = (fn) => (req, res, next) =>
   Promise.resolve(fn(req, res, next)).catch(next);
@@ -166,6 +257,7 @@ const requireAuth = asyncHandler(async (req, res, next) => {
 
   try {
     req.auth = verifyToken(token);
+
   } catch {
     return res.status(401).json({
       message: "Token invalide ou expire"
@@ -252,8 +344,6 @@ function burnCpu(ms) {
     }
   }
 }
-
-// Endpoint active uniquement pour les tests de charge
 
 if (LOAD_TEST_ENABLED) {
   app.get("/internal/load-test/cpu", (req, res) => {
@@ -347,6 +437,7 @@ app.post("/api/auth/register", asyncHandler(async (req, res) => {
         user.created_at
       ]
     );
+
   } catch (error) {
     if (
       error.code === "23505" &&
@@ -402,7 +493,7 @@ app.post("/api/auth/login", asyncHandler(async (req, res) => {
   });
 }));
 
-// ---------- LAB9 : Logout protege ----------
+// ---------- Logout protege ----------
 
 app.post(
   "/api/auth/logout",
@@ -414,7 +505,7 @@ app.post(
       `INSERT INTO revoked_tokens (token_hash, expires_at)
        VALUES ($1, to_timestamp($2))
        ON CONFLICT (token_hash) DO NOTHING`,
-      [hashToken(token), req.auth.exp]
+      [hashToken(token), req.auth.exp + JWT_CLOCK_TOLERANCE]
     );
 
     res.status(200).json({
@@ -441,7 +532,7 @@ app.get(
   })
 );
 
-// ---------- LAB9 : Route administrateur ----------
+// ---------- Route administrateur ----------
 
 app.get(
   "/api/auth/admin/check",
@@ -482,12 +573,19 @@ async function start() {
 
   app.listen(PORT, () => {
     console.log(`Auth service sur http://localhost:${PORT}`);
+    console.log(`JWT issuer : ${JWT_ISSUER}`);
+    console.log(`JWT expiration : ${JWT_EXPIRES_IN}`);
+    console.log("JWT audiences :", JWT_AUDIENCE);
 
     startRegistryClient();
   });
 }
 
 start().catch((err) => {
-  console.error("Erreur de demarrage:", err.message);
+  console.error(
+    "Erreur de demarrage:",
+    err.message
+  );
+
   process.exit(1);
 });
