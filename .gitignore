@@ -10,3 +10,7 @@ jwt-private.pem
 jwt-public.pem
 public-jwt.pem
 test-tokens.json
+# LAB9 Problem 3 - mTLS certificates and private keys
+mtls/certs/
+*.key
+test-tokens.json

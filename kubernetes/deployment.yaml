@@ -7,7 +7,7 @@ metadata:
     app: auth
 
 spec:
-  replicas: 3
+  # LAB9: le nombre de replicas est gere par le HPA.
 
   selector:
     matchLabels:
@@ -21,7 +21,7 @@ spec:
     spec:
       containers:
         - name: auth-service
-          image: khansae123/auth-service:3.0
+          image: khansae123/auth-service:3.1
           imagePullPolicy: IfNotPresent
 
           ports:

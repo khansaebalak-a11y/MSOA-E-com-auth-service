@@ -20,6 +20,7 @@ const { startRegistryClient } = require("./registry-client");
 // ---------- Configuration ----------
 
 const PORT = process.env.PORT || 8081;
+
 const FRONTEND_URL =
   process.env.FRONTEND_URL || "http://localhost:5173";
 
@@ -244,24 +245,37 @@ function emitUserEvent(type, user) {
     );
 }
 
+// ---------- LAB9 Problem 2 (decision 8): standard 401 / 403 responses ----------
+
+const unauthorized = (res, message) =>
+  res
+    .set("WWW-Authenticate", "Bearer")
+    .status(401)
+    .json({
+      error: "unauthorized",
+      message
+    });
+
+const forbidden = (res, message) =>
+  res.status(403).json({
+    error: "forbidden",
+    message
+  });
+
 // ---------- Middleware authentification ----------
 
 const requireAuth = asyncHandler(async (req, res, next) => {
   const token = getToken(req);
 
   if (!token) {
-    return res.status(401).json({
-      message: "Non authentifie"
-    });
+    return unauthorized(res, "Non authentifie");
   }
 
   try {
     req.auth = verifyToken(token);
 
   } catch {
-    return res.status(401).json({
-      message: "Token invalide ou expire"
-    });
+    return unauthorized(res, "Token invalide ou expire");
   }
 
   const result = await pool.query(
@@ -270,9 +284,7 @@ const requireAuth = asyncHandler(async (req, res, next) => {
   );
 
   if (result.rowCount > 0) {
-    return res.status(401).json({
-      message: "Token revoque"
-    });
+    return unauthorized(res, "Token revoque");
   }
 
   next();
@@ -283,26 +295,20 @@ const requireAuth = asyncHandler(async (req, res, next) => {
 const requireRole = (...allowedRoles) =>
   asyncHandler(async (req, res, next) => {
     if (!req.auth) {
-      return res.status(401).json({
-        message: "Non authentifie"
-      });
+      return unauthorized(res, "Non authentifie");
     }
 
     const user = await findById(req.auth.sub);
 
     if (!user) {
-      return res.status(401).json({
-        message: "Utilisateur introuvable"
-      });
+      return unauthorized(res, "Utilisateur introuvable");
     }
 
     if (
       !allowedRoles.includes(req.auth.role) ||
       !allowedRoles.includes(user.role)
     ) {
-      return res.status(403).json({
-        message: "Permissions insuffisantes"
-      });
+      return forbidden(res, "Permissions insuffisantes");
     }
 
     next();
@@ -480,6 +486,7 @@ app.post("/api/auth/login", asyncHandler(async (req, res) => {
     !user ||
     !(await bcrypt.compare(password, user.password_hash))
   ) {
+    // Login incorrect : reponse conservee selon le leader.
     return res.status(401).json({
       message: "Email ou mot de passe incorrect"
     });

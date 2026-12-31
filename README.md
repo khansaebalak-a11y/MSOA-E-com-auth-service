@@ -316,8 +316,11 @@ le retour progressif à un seul Pod.
 Le registre de services était indisponible pendant
 les tests, sans bloquer l'expérience HPA.
 
-Le JWT_SECRET doit être renforcé avant une utilisation
-en production, en coordination avec les autres services.
+La signature JWT repose sur RS256 avec des clés RSA
+de 2048 bits. Seul Auth possède la clé privée.
+
+Le nombre de réplicas est automatiquement géré par
+le HPA : minimum 1, maximum 6 et cible CPU de 70 %.
 
 ### Conclusion
 
@@ -366,3 +369,69 @@ La signature RS256 est valide.
 Le HPA est disponible dans le namespace msoa-labs.
 
 Les tests collectifs via API Gateway restent a effectuer.
+## LAB9 - Problem 3: Mutual TLS (mTLS)
+
+### Communications internes
+
+- Gateway vers Auth : authentification et transmission des JWT.
+  Protection TLS/mTLS prevue dans une phase ulterieure.
+- Auth vers Kafka : publication des evenements utilisateurs.
+- Auth vers PostgreSQL : stockage des utilisateurs.
+- Communications mTLS selectionnees par l'equipe :
+  Payments vers Orders et Shipping vers Orders.
+
+### Autorite de certification
+
+Le service Auth est responsable de la CA commune
+msoa-team-ca.
+
+Configuration :
+- RSA 2048 bits.
+- Validite des certificats : 365 jours.
+- CN : nom du microservice.
+- SAN : noms DNS Kubernetes.
+- Extended Key Usage : serverAuth et clientAuth.
+- Namespace : msoa-labs.
+
+### Fichiers
+
+- mtls/make-certs.sh : generation des certificats.
+- mtls/create-secrets.ps1 : creation des Secrets Kubernetes.
+
+### Resultats obtenus
+
+- Six certificats valides signes par la CA commune.
+- Dix-huit fichiers de certification generes.
+- Certificat Payments : verification OK.
+- Certificat non approuve : verification rejetee.
+- Sept Secrets Kubernetes mTLS crees.
+
+Les tests de connexion mTLS et des permissions entre
+Payments, Shipping et Orders sont a valider collectivement.
+
+### Corrections JWT et HPA
+
+- Reponses HTTP 401 et 403 standardisees.
+- Header WWW-Authenticate: Bearer pour les erreurs JWT 401.
+- Ajout du deuxieme client otherCustomer.
+- Six tokens de test, valides une heure pour les tokens valides.
+- Neuf tests JWT locaux reussis.
+- Gestion des replicas confiee au HPA : 1 a 6 Pods.
+- Les identifiants TEST_CUSTOMER_ID, TEST_OTHER_CUSTOMER_ID
+  et TEST_ADMIN_ID correspondent aux comptes de test locaux.
+
+### Version Docker
+
+khansae123/auth-service:3.1
+
+Deploiement Kubernetes valide :
+- Pod Running 1/1.
+- Health Check UP.
+- HPA operationnel.
+- Aucune cle privee incluse aux emplacements controles
+  dans l'image Docker.
+
+Le registre reste indisponible pendant les tests directs.
+
+Les cles privees, les certificats generes et les tokens
+de test sont exclus du depot GitHub.
