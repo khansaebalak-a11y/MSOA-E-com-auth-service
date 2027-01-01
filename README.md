@@ -435,3 +435,47 @@ Le registre reste indisponible pendant les tests directs.
 
 Les cles privees, les certificats generes et les tokens
 de test sont exclus du depot GitHub.
+## LAB9 Problem 4 - OAuth 2.0
+
+### Authorization Server
+
+Le service Auth implemente OAuth 2.0 Client Credentials.
+
+- Endpoint : POST /api/auth/oauth/token
+- Authentification : HTTP Basic
+- Signature : RS256
+- Duree des tokens partenaires : 900 secondes
+- token_use : client pour les partenaires
+- token_use : user pour les utilisateurs
+- Secrets clients stockes avec bcrypt dans PostgreSQL
+- Table : oauth_clients
+
+### Clients et scopes
+
+- accounting-client : payments:read
+- inventory-system : inventory:read inventory:write
+- supplier-a : catalog:create catalog:update
+- supplier-b : catalog:create catalog:update
+- partner-noscope : aucun scope
+
+### Tests
+
+- Tests unitaires : 7/7 PASS
+- Tests fonctionnels T1-T9 : 9/9 PASS
+- Verification de la signature RS256
+- Verification des scopes et des audiences
+- Rejet des identifiants invalides
+- Rejet des tokens partenaires sur les routes utilisateur
+- Login utilisateur conserve avec une validite de 3600 secondes
+
+### Deploiement
+
+Image Docker : khansae123/auth-service:3.2
+Namespace : msoa-labs
+
+Les cinq clients OAuth ont ete enregistres dans PostgreSQL.
+
+Les secrets clients ne sont jamais publies sur GitHub.
+
+Les tests d'integration avec Gateway et les microservices
+partenaires restent a effectuer collectivement.

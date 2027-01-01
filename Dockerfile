@@ -13,7 +13,8 @@ FROM node:22-trixie-slim
 WORKDIR /app
 
 COPY --from=build /app/node_modules ./node_modules
-COPY package.json server.js db.js events.js registry-client.js analytics-consumer.js analytics-api.js ./
+COPY package.json server.js db.js events.js registry-client.js analytics-consumer.js analytics-api.js oauth.js ./
+COPY scripts ./scripts
 RUN mkdir -p /app/data
 
 EXPOSE 8081

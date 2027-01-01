@@ -14,3 +14,5 @@ test-tokens.json
 mtls/certs/
 *.key
 test-tokens.json
+# LAB9 Problem 4 - partner client secrets
+test-clients.json

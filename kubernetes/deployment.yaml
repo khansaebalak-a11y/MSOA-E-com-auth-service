@@ -21,7 +21,7 @@ spec:
     spec:
       containers:
         - name: auth-service
-          image: khansae123/auth-service:3.1
+          image: khansae123/auth-service:3.2
           imagePullPolicy: IfNotPresent
 
           ports:
@@ -42,6 +42,9 @@ spec:
 
             - name: JWT_CLOCK_TOLERANCE
               value: "30"
+
+            - name: OAUTH_TOKEN_EXPIRES_IN
+              value: "900"
 
             - name: JWT_PRIVATE_KEY_PATH
               value: "/run/secrets/jwt-private/jwt-private.pem"

@@ -16,6 +16,7 @@ const {
 const pool = require("./db");
 const { publishUserEvent } = require("./events");
 const { startRegistryClient } = require("./registry-client");
+const { initOAuthTables, createOAuthRouter } = require("./oauth");
 
 // ---------- Configuration ----------
 
@@ -47,6 +48,8 @@ const JWT_PRIVATE_KEY_PATH =
 
 const JWT_PUBLIC_KEY_PATH =
   process.env.JWT_PUBLIC_KEY_PATH || "./jwt-public.pem";
+
+const OAUTH_TOKEN_EXPIRES_IN = Number(process.env.OAUTH_TOKEN_EXPIRES_IN || "900");
 
 const LOAD_TEST_ENABLED =
   process.env.LOAD_TEST_ENABLED === "true";
@@ -136,6 +139,8 @@ async function initDatabase() {
     )
   `);
 
+  await initOAuthTables(pool);
+
   console.log("PostgreSQL initialise avec succes");
 }
 
@@ -175,7 +180,8 @@ const signToken = (u) =>
     {
       sub: String(u.id),
       email: u.email,
-      role: u.role
+      role: u.role,
+      token_use: "user"
     },
     privateKey,
     {
@@ -374,6 +380,9 @@ if (LOAD_TEST_ENABLED) {
     });
   });
 }
+
+// ---------- LAB9 Problem 4 : OAuth 2.0 ----------
+app.use(createOAuthRouter({ pool, privateKey, issuer: JWT_ISSUER, expiresIn: OAUTH_TOKEN_EXPIRES_IN }));
 
 // ---------- Register : Route publique ----------
 
@@ -583,6 +592,7 @@ async function start() {
     console.log(`JWT issuer : ${JWT_ISSUER}`);
     console.log(`JWT expiration : ${JWT_EXPIRES_IN}`);
     console.log("JWT audiences :", JWT_AUDIENCE);
+    console.log("OAuth token endpoint : POST /api/auth/oauth/token (" + OAUTH_TOKEN_EXPIRES_IN + "s)");
 
     startRegistryClient();
   });
